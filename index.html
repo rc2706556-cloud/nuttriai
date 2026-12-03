@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+    <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -350,5 +350,146 @@
         </div>
       );
     }
+    function MiniChart({ data, field, color }) {
+      const max = Math.max(1, ...data.map(d => d[field]));
+      const w = 320, h = 150, pad = 22;
+      const step = (w - pad * 2) / (data.length - 1);
+      const points = data.map((d, i) => [pad + i * step, h - pad - (d[field] / max) * (h - pad * 2)]);
+      const path = points.map((p, i) => (i === 0 ? "M" : "L") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+      return (
+        <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: "auto" }}>
+          <path d={path} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+          {points.map((p, i) => (
+            <g key={i}>
+              <circle cx={p[0]} cy={p[1]} r="4" fill="#fff" stroke={color} strokeWidth="2" />
+              <text x={p[0]} y={h - 4} fontSize="10" textAnchor="middle" fill={C.muted}>{data[i].day}</text>
+            </g>
+          ))}
+        </svg>
+      );
+    }
 
+    function Progress({ logs, profile, goals }) {
+      const data = Array.from({ length: 7 }).map((_, i) => {
+        const d = new Date(); d.setDate(d.getDate() - (6 - i));
+        const log = logs[todayKey(d)] || emptyDay();
+        return { day: d.toLocaleDateString("en-IN", { weekday: "short" }), calories: log.calories, protein: log.protein };
+      });
+      return (
+        <div style={{ padding: "18px 16px 110px" }}>
+          <div className="serif" style={{ fontSize: 24, fontWeight: 700, marginBottom: 16 }}>Last 7 days</div>
+          <div className="card" style={{ marginBottom: 12 }}>
+            <div className="label">Calories</div>
+            <MiniChart data={data} field="calories" color={C.saffron} />
+          </div>
+          <div className="card" style={{ marginBottom: 12 }}>
+            <div className="label">Protein (g)</div>
+            <MiniChart data={data} field="protein" color={C.leaf} />
+          </div>
+          <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.5 }}>
+            Your daily target is {goals.calorieGoal} kcal and {goals.proteinGoal}g protein, based on {profile.weight}kg and a {profile.goal} goal.
+          </div>
+        </div>
+      );
+    }
+
+    function ProfileView({ profile, onSave, onReset }) {
+      const [form, setForm] = useState(profile);
+      return (
+        <div style={{ padding: "18px 16px 110px" }}>
+          <div className="serif" style={{ fontSize: 24, fontWeight: 700, marginBottom: 16 }}>Profile</div>
+          <div className="card">
+            <Field label="Name">
+              <input className="field" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+            </Field>
+            <div style={{ display: "flex", gap: 12 }}>
+              <Field label="Height (cm)">
+                <input className="field" type="number" value={form.height} onChange={e => setForm({ ...form, height: +e.target.value })} />
+              </Field>
+              <Field label="Weight (kg)">
+                <input className="field" type="number" value={form.weight} onChange={e => setForm({ ...form, weight: +e.target.value })} />
+              </Field>
+            </div>
+            <Field label="Goal">
+              <GoalPicker value={form.goal} onChange={g => setForm({ ...form, goal: g })} />
+            </Field>
+            <button className="primary-btn" onClick={() => onSave(form)} style={{ marginBottom: 10 }}>Save changes</button>
+            <button className="ghost-btn" onClick={onReset}>Reset all data</button>
+          </div>
+        </div>
+      );
+    }
+
+    function NutriAI() {
+      const { profile, saveProfile, logs, saveLogs, loaded } = useStorage();
+      const [tab, setTab] = useState("home");
+
+      if (!loaded) return <div style={{ minHeight: "100vh", background: C.sand }} />;
+      if (!profile) return <Onboarding onDone={saveProfile} />;
+
+      const goals = calcGoals(profile);
+      const key = todayKey();
+      const day = logs[key] || emptyDay();
+
+      const updateDay = (patch) => saveLogs({ ...logs, [key]: { ...day, ...patch } });
+      const addMeal = (f) => updateDay({
+        meals: [...day.meals, f], calories: day.calories + f.cal, protein: day.protein + f.protein
+      });
+      const removeMeal = (i) => {
+        const m = day.meals[i];
+        updateDay({
+          meals: day.meals.filter((_, idx) => idx !== i),
+          calories: day.calories - m.cal, protein: day.protein - m.protein
+        });
+      };
+      const setWater = (n) => updateDay({ water: Math.max(0, n) });
+
+      const titles = { home: "Today", progress: "Progress", settings: "Profile" };
+      const tabs = [
+        { id: "home", Icon: IconHome, label: "Home" },
+        { id: "progress", Icon: IconChart, label: "Progress" },
+        { id: "settings", Icon: IconUser, label: "Profile" }
+      ];
+
+      return (
+        <div style={{ maxWidth: 480, margin: "0 auto", minHeight: "100vh", background: C.sand, position: "relative" }}>
+          <div style={{
+            position: "sticky", top: 0, zIndex: 10, background: C.ink, color: "#fff",
+            padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center"
+          }}>
+            <Logo dark />
+            <span style={{ fontSize: 13, color: C.turmeric, fontWeight: 600 }}>{titles[tab]}</span>
+          </div>
+
+          {tab === "home" && <Dashboard profile={profile} day={day} goals={goals}
+            onWater={setWater} onAddMeal={addMeal} onRemoveMeal={removeMeal} />}
+          {tab === "progress" && <Progress logs={logs} profile={profile} goals={goals} />}
+          {tab === "settings" && <ProfileView profile={profile} onSave={saveProfile}
+            onReset={() => { saveProfile(null); saveLogs({}); }} />}
+
+          <div style={{
+            position: "fixed", bottom: 0, left: "50%", transform: "translateX(-50%)", width: "100%", maxWidth: 480,
+            background: "#fff", borderTop: "1px solid #eee", display: "flex", justifyContent: "space-around",
+            padding: "8px 0 14px", zIndex: 10
+          }}>
+            {tabs.map(({ id, Icon: TabIcon, label }) => {
+              const active = tab === id;
+              return (
+                <button key={id} onClick={() => setTab(id)} style={{
+                  background: "none", border: "none", cursor: "pointer", display: "flex", flexDirection: "column",
+                  alignItems: "center", gap: 3, color: active ? C.saffron : "#9a958a", fontSize: 11, fontWeight: 600, width: 96
+                }}>
+                  <TabIcon size={22} strokeWidth={active ? 2.4 : 2} />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+ReactDOM.createRoot(document.getElementById("root")).render(<NutriAI />);
+  </script>
+</body>
+</html>
     
